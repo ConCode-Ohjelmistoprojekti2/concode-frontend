@@ -258,7 +258,7 @@ select:focus-visible {
 
 .game-stats {
   display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
+  grid-template-columns: minmax(0, 1.25fr) minmax(0, 1fr);
   gap: 14px;
   margin-bottom: 22px;
 }
@@ -267,10 +267,11 @@ select:focus-visible {
   background: var(--surface);
   border: 1px solid #3d3f47;
   border-radius: 15px;
-  padding: 17px 22px;
+  padding: 14px 22px;
   display: flex;
   flex-direction: column;
-  gap: 7px;
+  justify-content: center;
+  gap: 5px;
 }
 
 .stat-card span {
@@ -278,12 +279,15 @@ select:focus-visible {
   font-size: .83rem;
 }
 
-.stat-card strong {
-  font-size: 1.55rem;
-  color: var(--text);
+.stat-card h2 {
+  margin: 0;
+  font-size: clamp(1.65rem, 4vw, 2.125rem);
+  line-height: 1.1;
+  font-variant-numeric: tabular-nums;
 }
 
 .play-panel {
+  position: relative;
   background: var(--surface);
   border: 1px solid #41434b;
   border-radius: 20px;
@@ -302,10 +306,18 @@ select:focus-visible {
 
 .panel-heading {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   justify-content: space-between;
   gap: 12px;
   margin-bottom: 20px;
+}
+
+.panel-tools {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  margin-left: auto;
 }
 
 .panel-heading .eyebrow {
@@ -373,21 +385,154 @@ select:focus-visible {
   transition: none;
 }
 
-.stat-card h2 {
-  margin: 0;
-  font-size: inherit;
-  font-weight: 700;
-  color: inherit;
-}
-
 /* The video and title-mask CSS above is intentionally identical to the original. */
 .play-controls {
   text-align: center;
   margin: 18px auto 22px;
 }
 
+.video-volume {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 156px;
+  font-size: .8rem;
+  font-variant-numeric: tabular-nums;
+}
+
+.video-volume input {
+  flex: 1;
+  min-width: 0;
+  accent-color: var(--pink);
+}
+
+.video-volume span:last-child {
+  min-width: 4ch;
+  text-align: right;
+}
+
 .play-button {
   min-width: 210px;
+}
+
+.hint-timer {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  max-width: 210px;
+  margin: 8px auto 0;
+  font-variant-numeric: tabular-nums;
+}
+
+.hint-timer progress {
+  flex: 1;
+  min-width: 0;
+  height: 8px;
+}
+
+.round-points {
+  max-width: 210px;
+  margin: 0 auto 22px;
+  font-size: .8rem;
+  font-variant-numeric: tabular-nums;
+}
+
+.round-points table {
+  width: 100%;
+  border-collapse: collapse;
+  text-align: left;
+}
+
+.round-points caption {
+  margin-bottom: 8px;
+  font-size: .9rem;
+  font-weight: 700;
+  text-align: left;
+}
+
+.round-points th,
+.round-points td {
+  padding: 5px 4px;
+  border-bottom: 1px solid #41434b;
+}
+
+.round-points th:last-child,
+.round-points td {
+  text-align: right;
+}
+
+.round-points thead,
+.round-points p {
+  color: #c3c4cb;
+}
+
+.round-points tbody th {
+  font-weight: inherit;
+}
+
+.round-points [aria-current="true"] {
+  background: var(--bg);
+  color: var(--pink);
+  font-weight: 700;
+}
+
+.round-points p {
+  margin: 8px 0 0;
+  line-height: 1.4;
+}
+
+.survival-filters {
+  margin: 12px 0;
+}
+
+.survival-filters summary {
+  width: fit-content;
+  cursor: pointer;
+  color: var(--pink);
+}
+
+.survival-filter-fields {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+  margin-top: 10px;
+}
+
+.survival-recap {
+  margin: 14px 0;
+  overflow-x: auto;
+}
+
+.survival-recap table {
+  width: 100%;
+  border-collapse: collapse;
+  text-align: left;
+}
+
+.survival-recap caption {
+  font-weight: 700;
+  text-align: left;
+}
+
+.survival-recap th,
+.survival-recap td {
+  padding: 8px;
+  border-bottom: 1px solid #41434b;
+}
+
+.survival-recap td span {
+  display: block;
+  color: #c3c4cb;
+}
+
+@media (min-width: 960px) {
+  .round-points {
+    position: absolute;
+    top: 86px;
+    right: 24px;
+    width: 102px;
+    margin: 0;
+  }
 }
 
 .guess-card {
@@ -615,16 +760,12 @@ select:focus-visible {
     padding: 12px 9px;
   }
 
-  .stat-card strong {
-    font-size: 1.1rem;
-  }
-
   .play-panel {
     padding: 14px;
   }
 
   .round-tag {
-    display: none;
+    padding: 6px 10px;
   }
 
   .form-actions {
