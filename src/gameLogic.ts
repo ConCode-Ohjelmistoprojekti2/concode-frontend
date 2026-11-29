@@ -1,6 +1,9 @@
 type ChallengeType = "random" | "daily";
 export const DAILY_MAX_ATTEMPTS = 3;
 export const SURVIVAL_MAX_LIVES = 3;
+export const SURVIVAL_HEART_TARGET = 2;
+
+type SurvivalHealth = { lives: number; heartProgress: number };
 
 type GuessResult = {
     correctArtist: boolean;
@@ -18,20 +21,21 @@ type CorrectAnswers = {
     yearPointsAwarded: boolean;
 };
 
-export function getNextSurvivalLives(
-    currentLives: number,
+export function getNextSurvivalHealth(
+    health: SurvivalHealth,
     correctArtist: boolean,
     correctTitle: boolean,
-): number {
+): SurvivalHealth {
+    const { lives, heartProgress } = health;
     if (correctArtist && correctTitle) {
-        return Math.min(SURVIVAL_MAX_LIVES, currentLives + 1);
+        return heartProgress + 1 === SURVIVAL_HEART_TARGET
+            ? { lives: Math.min(SURVIVAL_MAX_LIVES, lives + 1), heartProgress: 0 }
+            : { lives, heartProgress: heartProgress + 1 };
     }
 
-    if (correctArtist || correctTitle) {
-        return Math.min(SURVIVAL_MAX_LIVES, currentLives + 0.5);
-    }
+    if (correctArtist || correctTitle) return health;
 
-    return Math.max(0, currentLives - 1);
+    return { lives: Math.max(0, lives - 1), heartProgress: 0 };
 }
 
 export function hasSurvivalGameEnded(lives: number): boolean {

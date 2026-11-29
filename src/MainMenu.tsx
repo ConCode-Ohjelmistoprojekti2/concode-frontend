@@ -13,8 +13,8 @@ export function MainMenu({ session, signOut, openAuth, startGame, openLeaderboar
             <div className="account-actions">
               {session ? <><span>Signed in as <strong>{typeof session.user.user_metadata.username === "string" ? session.user.user_metadata.username : session.user.email}</strong></span><button className="secondary-button" onClick={() => void signOut()}>Log out</button></> : <button className="secondary-button" onClick={() => openAuth("login")}>Log in</button>}
             </div>
-            <p className="eyebrow">MUSIC GUESSING GAME</p>
-            <h1>Name The Video</h1>
+            <p className="eyebrow">MUSIC VIDEO GUESSING GAME</p>
+            <h1>Songster</h1>
             <p className="menu-intro">
               Guess the artist and song title from a short music video clip.
             </p>

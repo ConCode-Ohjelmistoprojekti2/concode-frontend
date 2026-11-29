@@ -14,7 +14,7 @@ import { supabase, supabaseIsConfigured } from "./supabase";
 import {
   calculatePoints,
   DAILY_MAX_ATTEMPTS,
-  getNextSurvivalLives,
+  getNextSurvivalHealth,
   getSurvivalRoundMaxPoints,
   hasAttemptsRemaining,
   hasSurvivalGameEnded,
@@ -62,7 +62,7 @@ function App() {
 
   const [round, setRound] = useState(1);
   const [score, setScore] = useState(0);
-  const [survivalLives, setSurvivalLives] = useState(SURVIVAL_MAX_LIVES);
+  const [survivalHealth, setSurvivalHealth] = useState({ lives: SURVIVAL_MAX_LIVES, heartProgress: 0 });
   const [survivalFilters, setSurvivalFilters] = useState<SurvivalFilters>({});
   const [survivalRounds, setSurvivalRounds] = useState<SurvivalRound[]>([]);
   const [isLoadingChallenge, setIsLoadingChallenge] = useState(false);
@@ -209,7 +209,7 @@ function App() {
     setHideNextVideo(false);
     setRound(1);
     setScore(0);
-    setSurvivalLives(SURVIVAL_MAX_LIVES);
+    setSurvivalHealth({ lives: SURVIVAL_MAX_LIVES, heartProgress: 0 });
     setHasPlayedClip(false);
     setGameCompleted(false);
     setFinalScore(0);
@@ -314,15 +314,12 @@ function App() {
         yearGuess !== "" && Number.isInteger(guessedYear) && Number.isFinite(answerYear)
           ? Math.abs(guessedYear - answerYear)
           : undefined;
-      const nextLives = challengeType === "random"
-        ? getNextSurvivalLives(
-          survivalLives,
-          result.correctArtist,
-          result.correctTitle,
-        )
-        : survivalLives;
+      const nextHealth = challengeType === "random"
+        ? getNextSurvivalHealth(survivalHealth, result.correctArtist, result.correctTitle)
+        : survivalHealth;
+      const nextLives = nextHealth.lives;
 
-      if (challengeType === "random") setSurvivalLives(nextLives);
+      if (challengeType === "random") setSurvivalHealth(nextHealth);
       setGuessResult(result);
       const roundPoints = calculatePoints(
         result,
@@ -583,7 +580,7 @@ function App() {
     </div>
   );
   const lives = challengeType === "random"
-    ? survivalLives
+    ? survivalHealth.lives
     : DAILY_MAX_ATTEMPTS - usedAttempts;
 
   if (!gameStarted) {
@@ -635,11 +632,14 @@ function App() {
             <p className="eyebrow">
               {challengeType === "random" ? "SURVIVAL MODE" : "DAILY SONG"}
             </p>
-            <h1 aria-label="Con Code">Name The Video</h1>
+            <h1>Songster</h1>
+            <p className="game-subtitle">Guess the Music Video</p>
           </div>
         </header>
-        <GameStats score={score} lives={lives} />
-        <section className={`play-panel ${gameCompleted ? "play-panel-completed" : ""} ${hideNextVideo ? "hide-next-video" : ""}`}>
+        <GameStats score={score} lives={lives} heartProgress={challengeType === "random" ? survivalHealth.heartProgress : undefined}
+          lifeChange={challengeType === "random" && hasGuessed
+            ? lives - (survivalRounds.at(-2)?.lives ?? SURVIVAL_MAX_LIVES) : 0} />
+        <section className={`play-panel ${challengeType === "random" ? "survival-play-panel" : ""} ${gameCompleted ? "play-panel-completed" : ""} ${hideNextVideo ? "hide-next-video" : ""}`}>
           <div className="panel-heading">
             <div>
               <p className="eyebrow">LISTEN AND GUESS</p>

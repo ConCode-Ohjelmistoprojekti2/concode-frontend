@@ -7,16 +7,19 @@ type Props = {
 };
 
 export function ResultScreen({ guessResult, correctAnswers, challengeType, gameCompleted, finalScore, session, saveScore, isSavingScore, scoreMessage, openAuth, returnToGameModes, handleNextRound, isLoadingChallenge, survivalRounds, canSaveScore }: Props) {
+  const answerClass = (correct: boolean) => challengeType === "random"
+    ? `result-line ${correct ? "result-correct" : "result-incorrect"}` : "result-line";
+
   return (
     <div className="result-card">
               <p className="eyebrow">ROUND SUMMARY</p>
               <h3>Results</h3>
-              <div className="result-line">
+              <div className={answerClass(correctAnswers.correctArtist)}>
                 <span>Artist</span>
                 <strong>{guessResult?.answer?.artist}</strong>
                 <span>{correctAnswers.correctArtist ? "✅" : "❌"}</span>
               </div>
-              <div className="result-line">
+              <div className={answerClass(correctAnswers.correctTitle)}>
                 <span>Song</span>
                 <strong>{guessResult?.answer?.title}</strong>
                 <span>{correctAnswers.correctTitle ? "✅" : "❌"}</span>
@@ -74,7 +77,10 @@ function SurvivalRecap({ rounds }: { rounds: SurvivalRound[] }) {
             <tr key={videoId}>
               <th scope="row">{index + 1}</th>
               <td><strong>{result.answer.title}</strong>{" "}<span>{result.answer.artist}</span></td>
-              <td>{result.correctArtist && result.correctTitle ? "Both" : result.correctArtist ? "Artist" : result.correctTitle ? "Title" : "None"}</td>
+              <td className={result.correctArtist && result.correctTitle ? "result-correct"
+                : result.correctArtist || result.correctTitle ? "result-partial" : "result-incorrect"}>
+                {result.correctArtist && result.correctTitle ? "Both" : result.correctArtist ? "Artist" : result.correctTitle ? "Title" : "None"}
+              </td>
               <td>{replays}</td><td>{points}</td><td>{lives}</td>
             </tr>
           ))}

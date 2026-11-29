@@ -1,8 +1,8 @@
 [![CI](https://github.com/ConCode-Ohjelmistoprojekti2/concode-frontend/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/ConCode-Ohjelmistoprojekti2/concode-frontend/actions/workflows/ci.yml)
 
-# ConCode — Music Video Guessing Game (frontend)
+# Songster — Music Video Guessing Game (frontend)
 
-ConCode is a music-video guessing game. Players watch a YouTube music-video
+Songster is a music-video guessing game. Players watch a YouTube music-video
 clip, guess the artist and song, collect points, and can save their result to a
 leaderboard. The app includes a daily challenge and a survival mode with genre
 filters.

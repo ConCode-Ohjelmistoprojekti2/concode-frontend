@@ -66,6 +66,8 @@ describe("Survival playback", () => {
         expect(player.pauseVideo).toHaveBeenCalledTimes(1);
 
         fireEvent.click(screen.getByRole("button", { name: "Play hint" }));
+        expect(mask).toHaveClass("visible");
+        expect(mask?.closest(".play-panel")).toHaveClass("survival-play-panel");
         expect(screen.getByRole("row", { name: "1 16", current: true })).toBeInTheDocument();
         expect(screen.getByText("9 s")).toBeInTheDocument();
         mockFetch.mockResolvedValueOnce({
@@ -161,16 +163,61 @@ it("filters Survival songs and shows an unranked recap when the pool is exhauste
     fireEvent.click(next);
     expect(await screen.findByRole("table", { name: "Survival recap" })).toBeInTheDocument();
     expect(screen.getByRole("row", { name: "1 Test Song Test Artist Both 0 20 3" })).toBeInTheDocument();
+    expect(screen.getByRole("cell", { name: "Both" })).toHaveClass("result-correct");
     expect(screen.queryByRole("button", { name: "Log in or create account" })).not.toBeInTheDocument();
     expect(mockFetch).toHaveBeenLastCalledWith(expect.stringContaining("/api/challenges/random"), expect.objectContaining({
         body: JSON.stringify({ decade: 2000, genre: "Pop", playedVideoIds: ["test-video"] }),
     }));
 });
 
+it("restores a Survival life after two fully correct rounds and keeps progress on partial answers", async () => {
+    render(<App />);
+    fireEvent.click(screen.getByRole("button", { name: "Survival Mode" }));
+    await screen.findByText("Round 1");
+
+    const rounds = [
+        { artist: true, title: true, lives: 3, progress: 1 },
+        { artist: true, title: true, lives: 3, progress: 0 },
+        { artist: true, title: true, lives: 3, progress: 1 },
+        { artist: false, title: false, lives: 2, progress: 0, change: "−1 life" },
+        { artist: true, title: true, lives: 2, progress: 1 },
+        { artist: true, title: false, lives: 2, progress: 1 },
+        { artist: true, title: true, lives: 3, progress: 0, change: "+1 life" },
+    ];
+
+    for (const [index, result] of rounds.entries()) {
+        mockFetch.mockResolvedValueOnce({ ok: true, json: async () => ({
+            correctArtist: result.artist, correctTitle: result.title,
+            answer: { artist: "Test Artist", title: "Test Song" },
+        }) });
+        fireEvent.change(screen.getByPlaceholderText("Artist"), { target: { value: "Artist" } });
+        fireEvent.change(screen.getByPlaceholderText("Song Title"), { target: { value: "Song" } });
+        fireEvent.click(screen.getByRole("button", { name: "Submit" }));
+        const next = await screen.findByRole("button", { name: "Next Round" });
+
+        expect(screen.getByRole("img", { name: `${result.lives} lives left` })).toBeInTheDocument();
+        expect(screen.getByText(`Next heart ${result.progress}/2`)).toBeInTheDocument();
+        expect(screen.getByText("Test Song").closest(".result-line"))
+            .toHaveClass(result.title ? "result-correct" : "result-incorrect");
+        if (result.change) {
+            expect(screen.getByRole("status")).toHaveTextContent(result.change);
+            expect(screen.getByRole("status")).toHaveClass(result.lives === 3 ? "result-correct" : "result-incorrect");
+        } else {
+            expect(screen.queryByRole("status")).not.toBeInTheDocument();
+        }
+
+        if (index === rounds.length - 1) break;
+        mockFetch.mockResolvedValueOnce({ ok: true, json: async () => ({ youtubeVideoId: `video-${index + 2}` }) });
+        fireEvent.click(next);
+        await screen.findByText(`Round ${index + 2}`);
+    }
+});
+
 describe("App start screen", () => {
     it("shows buttons for both game modes", () => {
         render(<App />);
 
+        expect(screen.getByRole("heading", { name: "Songster", level: 1 })).toBeInTheDocument();
         expect(
             screen.getByRole("button", { name: "Survival Mode" }),
         ).toBeInTheDocument();
@@ -184,10 +231,8 @@ describe("App start screen", () => {
 
         fireEvent.click(screen.getByRole("button", { name: "Survival Mode" }));
 
-        expect(
-            await screen.findByRole("heading", { name: "Con Code" }),
-        ).toBeInTheDocument();
-        expect(screen.getByText("Round 1")).toBeInTheDocument();
+        expect(await screen.findByText("Round 1")).toBeInTheDocument();
+        expect(screen.getByRole("heading", { name: "Songster", level: 1 })).toBeInTheDocument();
         expect(mockFetch).toHaveBeenCalledWith(
             expect.stringContaining("/api/challenges/random"),
             expect.objectContaining({ method: "POST" }),
@@ -199,10 +244,8 @@ describe("App start screen", () => {
 
         fireEvent.click(screen.getByRole("button", { name: "Daily Song" }));
 
-        expect(
-            await screen.findByRole("heading", { name: "Con Code" }),
-        ).toBeInTheDocument();
-        expect(screen.getByText("Round 1")).toBeInTheDocument();
+        expect(await screen.findByText("Round 1")).toBeInTheDocument();
+        expect(screen.getByRole("heading", { name: "Songster", level: 1 })).toBeInTheDocument();
         expect(await screen.findByRole("option", { name: "Rock" })).toBeInTheDocument();
         expect(mockFetch).toHaveBeenCalledWith(
             expect.stringContaining("/api/songs/genres"),
