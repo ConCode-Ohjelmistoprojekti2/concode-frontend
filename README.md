@@ -1,96 +1,91 @@
 [![CI](https://github.com/ConCode-Ohjelmistoprojekti2/concode-frontend/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/ConCode-Ohjelmistoprojekti2/concode-frontend/actions/workflows/ci.yml)
 
-# React + TypeScript + Vite
+# ConCode — Music Video Guessing Game (frontend)
 
-This template provides a minimal setup to get React working in Vite with HMR and some ESLint rules.
+ConCode is a music-video guessing game. Players watch a YouTube music-video
+clip, guess the artist and song, collect points, and can save their result to a
+leaderboard. The app includes a daily challenge and a survival mode with genre
+filters.
 
-Currently, two official plugins are available:
+## Links
 
-- [@vitejs/plugin-react](https://github.com/vitejs/vite-plugin-react/blob/main/packages/plugin-react) uses [Oxc](https://oxc.rs)
-- [@vitejs/plugin-react-swc](https://github.com/vitejs/vite-plugin-react/blob/main/packages/plugin-react-swc) uses [SWC](https://swc.rs/)
+- [Frontend application](https://concode-frontend.onrender.com)
+- [Backend API](https://concode-backend-git-con-code.2.rahtiapp.fi)
+- [Swagger / OpenAPI documentation](https://concode-backend-git-con-code.2.rahtiapp.fi/swagger-ui/index.html)
+- [Backend GitHub Issues](https://github.com/ConCode-Ohjelmistoprojekti2/concode-backend/issues)
+- [Backend repository](https://github.com/ConCode-Ohjelmistoprojekti2/concode-backend)
 
-## Unit tests
+## Technologies
 
-The unit tests check that both game modes open, the correct challenge is loaded,
-empty guesses are not submitted, and points are calculated correctly.
+TypeScript, React 19, Vite, React YouTube, Supabase Authentication, and CSS.
+The application consumes the Spring Boot REST API and is deployed as a static
+site on Render.
 
-Run the tests from the terminal:
+## Run locally
+
+Prerequisites: Node.js 20.19+ or 22.12+ and npm. Create `.env` from `.env.example`; set the
+backend URL and, for sign-in, your Supabase project URL and publishable key.
+
+```bash
+npm install
+npm run dev
+```
+
+Open `http://localhost:5173`. Use `npm run build` for a production build and
+`npm run lint` to run ESLint.
+
+Players can play without an account. Signing in allows them to save scores to
+the leaderboards. For local sign-in, enable email authentication in Supabase
+and add `http://localhost:5173` to its allowed redirect URLs. See the backend
+README for database and authentication setup.
+
+## Deployment
+
+Render runs `npm run build` and publishes the `dist` directory. Set
+`VITE_BACKEND_URL`, `VITE_SUPABASE_URL`, and `VITE_SUPABASE_PUBLISHABLE_KEY`
+for the deployment. Only public values belong in Vite environment variables.
+
+## Development notes
+
+The React Compiler is not enabled. ESLint is configured in `eslint.config.js`;
+type-aware rules and additional React lint plugins can be added if needed.
+
+## Tests
+
+Component and game-logic unit tests verify opening both game modes, challenge
+loading, guess validation, and scoring. They use Vitest, React Testing Library,
+and jsdom.
 
 ```bash
 npm test
 ```
 
-## Deployment
+## Data model
 
-The app is deployed on Render as a static site. Render runs `npm run build` and
-publishes the `dist` folder. Set `VITE_BACKEND_URL` in Render to the backend URL
-so the app can load and submit challenges.
+The frontend does not store its own data. It uses Supabase Authentication and
+the backend's PostgreSQL database.
 
-Website URL: https://concode-frontend.onrender.com
-
-## React Compiler
-
-The React Compiler is not enabled on this template because of its impact on dev & build performances. To add it, see [this documentation](https://react.dev/learn/react-compiler/installation).
-
-## Expanding the ESLint configuration
-
-If you are developing a production application, we recommend updating the configuration to enable type-aware lint rules:
-
-```js
-export default defineConfig([
-  globalIgnores(['dist']),
-  {
-    files: ['**/*.{ts,tsx}'],
-    extends: [
-      // Other configs...
-
-      // Remove tseslint.configs.recommended and replace with this
-      tseslint.configs.recommendedTypeChecked,
-      // Alternatively, use this for stricter rules
-      tseslint.configs.strictTypeChecked,
-      // Optionally, add this for stylistic rules
-      tseslint.configs.stylisticTypeChecked,
-
-      // Other configs...
-    ],
-    languageOptions: {
-      parserOptions: {
-        project: ['./tsconfig.node.json', './tsconfig.app.json'],
-        tsconfigRootDir: import.meta.dirname,
-      },
-      // other options...
-    },
-  },
-])
-
-```
-
-You can also install [eslint-plugin-react-x](https://npmx.dev/package/eslint-plugin-react-x) and [eslint-plugin-react-dom](https://npmx.dev/package/eslint-plugin-react-dom) for React-specific lint rules:
-
-```js
-// eslint.config.js
-import reactX from 'eslint-plugin-react-x'
-import reactDom from 'eslint-plugin-react-dom'
-
-export default defineConfig([
-  globalIgnores(['dist']),
-  {
-    files: ['**/*.{ts,tsx}'],
-    extends: [
-      // Other configs...
-      // Enable lint rules for React
-      reactX.configs['recommended-typescript'],
-      // Enable lint rules for React DOM
-      reactDom.configs.recommended,
-    ],
-    languageOptions: {
-      parserOptions: {
-        project: ['./tsconfig.node.json', './tsconfig.app.json'],
-        tsconfigRootDir: import.meta.dirname,
-      },
-      // other options...
-    },
-  },
-])
-
+```mermaid
+erDiagram
+    AUTH_USER ||--o| PROFILE : has
+    AUTH_USER ||--o{ SCORE : saves
+    PROFILE {
+        UUID id PK
+        VARCHAR username UK
+    }
+    SCORE {
+        BIGINT id PK
+        UUID user_id FK
+        DECIMAL score
+        VARCHAR mode
+        DATE challenge_date
+    }
+    SONG {
+        BIGINT id PK
+        VARCHAR title
+        VARCHAR artist
+        VARCHAR youtube_video_id
+        INTEGER release_year
+        VARCHAR genre
+    }
 ```
