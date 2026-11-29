@@ -44,10 +44,13 @@ function isStringArray(value: unknown): value is string[] {
 function App() {
   const playerRef = useRef<YouTubePlayer | null>(null);
   const videoIdRef = useRef("");
+  const survivalHintTimers = useRef(new Set<number>());
+  const playSurvivalResult = useRef(false);
 
   const [videoId, setVideoId] = useState("");
   const [showVideo, setShowVideo] = useState(false);
   const [isClipPlaying, setIsClipPlaying] = useState(false);
+  const [hideNextVideo, setHideNextVideo] = useState(false);
   const [hasPlayedClip, setHasPlayedClip] = useState(false);
 
   const [round, setRound] = useState(1);
@@ -114,6 +117,7 @@ function App() {
 
   const onReady = (event: YouTubeEvent) => {
     playerRef.current = event.target;
+    if (playSurvivalResult.current) event.target.playVideo();
   };
 
   const loadChallenge = useCallback(async (type: ChallengeType) => {
@@ -154,6 +158,7 @@ function App() {
   }, []);
 
   const startGame = async (type: ChallengeType) => {
+    setHideNextVideo(false);
     setRound(1);
     setScore(0);
     setSurvivalLives(SURVIVAL_MAX_LIVES);
@@ -191,20 +196,33 @@ function App() {
   }
 
   const playClip = () => {
+    setHideNextVideo(false);
     setHasPlayedClip(true);
     setShowVideo(false);
     setIsClipPlaying(true);
     playerRef.current?.playVideo();
 
-    setTimeout(() => {
+    const revealTimer = window.setTimeout(() => {
+      survivalHintTimers.current.delete(revealTimer);
       setShowVideo(true);
     }, 4850);
 
-    setTimeout(() => {
+    const pauseTimer = window.setTimeout(() => {
+      survivalHintTimers.current.delete(pauseTimer);
       setShowVideo(false);
       setIsClipPlaying(false);
       playerRef.current?.pauseVideo();
     }, 9000);
+
+    if (challengeType === "random") {
+      survivalHintTimers.current.add(revealTimer);
+      survivalHintTimers.current.add(pauseTimer);
+    }
+  };
+
+  const clearSurvivalHintTimers = () => {
+    survivalHintTimers.current.forEach((timer) => window.clearTimeout(timer));
+    survivalHintTimers.current.clear();
   };
 
   const submitGuess = async () => {
@@ -283,6 +301,14 @@ function App() {
         !hasAttemptsRemaining(nextAttempts)
       ) {
         setHasGuessed(true);
+        if (challengeType === "random") {
+          clearSurvivalHintTimers();
+          playSurvivalResult.current = true;
+          setHideNextVideo(false);
+          setIsClipPlaying(true);
+          setShowVideo(true);
+          playerRef.current?.playVideo();
+        }
       }
 
       if (gameHasEnded) {
@@ -302,11 +328,22 @@ function App() {
       return;
     }
 
+    if (challengeType === "random") {
+      playSurvivalResult.current = false;
+      setHideNextVideo(true);
+      setShowVideo(false);
+      setIsClipPlaying(false);
+      playerRef.current?.pauseVideo();
+      playerRef.current = null;
+    }
+
     setRound((prevRound) => prevRound + 1);
     loadChallenge(challengeType);
   };
 
   const returnToGameModes = () => {
+    clearSurvivalHintTimers();
+    playSurvivalResult.current = false;
     playerRef.current = null;
     setGameStarted(false);
     setShowLeaderboard(false);
@@ -527,7 +564,7 @@ function App() {
           </div>
         </header>
         <GameStats round={round} score={score} lives={lives} />
-        <section className={`play-panel ${gameCompleted ? "play-panel-completed" : ""}`}>
+        <section className={`play-panel ${gameCompleted ? "play-panel-completed" : ""} ${hideNextVideo ? "hide-next-video" : ""}`}>
           <div className="panel-heading">
             <div>
               <p className="eyebrow">LISTEN AND GUESS</p>
@@ -535,7 +572,7 @@ function App() {
             </div>
             <span className="round-tag">Round {round}</span>
           </div>
-          {!gameCompleted && (
+          {(!gameCompleted || challengeType === "random") && (
             <VideoPlayer videoId={videoId} isClipPlaying={isClipPlaying} showVideo={showVideo} onReady={onReady} />
           )}
           {!hasGuessed && (

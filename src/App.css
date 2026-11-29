@@ -365,6 +365,14 @@ select:focus-visible {
   transform: translateY(-100%);
 }
 
+.hide-next-video .video-stage {
+  visibility: hidden;
+}
+
+.hide-next-video .video-title-mask {
+  transition: none;
+}
+
 .stat-card h2 {
   margin: 0;
   font-size: inherit;
