@@ -1,9 +1,12 @@
 import type { Session } from "@supabase/supabase-js";
-import type { ChallengeType } from "./gameTypes";
+import { useState } from "react";
+import type { ChallengeType, SurvivalFilters as Filters } from "./gameTypes";
+import { SurvivalFilters } from "./SurvivalFilters";
 
-type Props = { session: Session | null; signOut: () => void; openAuth: (mode: "login") => void; startGame: (type: ChallengeType) => void; openLeaderboard: () => void };
+type Props = { session: Session | null; signOut: () => void; openAuth: (mode: "login") => void; startGame: (type: ChallengeType, filters?: Filters) => void; openLeaderboard: () => void; isStarting: boolean; startMessage: string };
 
-export function MainMenu({ session, signOut, openAuth, startGame, openLeaderboard }: Props) {
+export function MainMenu({ session, signOut, openAuth, startGame, openLeaderboard, isStarting, startMessage }: Props) {
+  const [survivalSelection, setSurvivalSelection] = useState({ filters: {} as Filters, empty: false });
   return (
     <main className="main-menu">
           <div className="menu-content">
@@ -20,9 +23,11 @@ export function MainMenu({ session, signOut, openAuth, startGame, openLeaderboar
                 <span className="mode-number">01 / ENDLESS</span>
                 <h2>Survival Mode</h2>
                 <p>Keep guessing songs, earn points and protect your lives.</p>
+                <SurvivalFilters onChange={(filters, empty) => setSurvivalSelection({ filters, empty })} />
                 <button
                   aria-label="Survival Mode"
-                  onClick={() => startGame("random")}
+                  disabled={isStarting || survivalSelection.empty}
+                  onClick={() => startGame("random", survivalSelection.filters)}
                 >
                   Play Survival Mode
                 </button>
@@ -33,19 +38,21 @@ export function MainMenu({ session, signOut, openAuth, startGame, openLeaderboar
                 <p>One song each day. Guess the artist, title, year and genre.</p>
                 <button
                   aria-label="Daily Song"
+                  disabled={isStarting}
                   onClick={() => startGame("daily")}
                 >
                   Play Daily Song
                 </button>
               </section>
             </div>
+            {startMessage && <p className="form-help" role="status">{startMessage}</p>}
             <section className="leaderboard-card">
               <div>
                 <span className="mode-number">03 / SCORES</span>
                 <h2>Leaderboards</h2>
                 <p>See how your score compares with other players.</p>
               </div>
-              <button className="leaderboard-link" onClick={openLeaderboard}>
+              <button className="leaderboard-link" disabled={isStarting} onClick={openLeaderboard}>
                 View leaderboards
               </button>
             </section>

@@ -38,6 +38,9 @@ export function hasSurvivalGameEnded(lives: number): boolean {
     return lives <= 0;
 }
 
+export function getSurvivalRoundMaxPoints(hintsPlayed: number): number {
+    return Math.max(0, 20 - Math.max(0, hintsPlayed - 1) * 4);
+}
 
 export function calculatePoints(
     result: GuessResult,
@@ -45,12 +48,15 @@ export function calculatePoints(
     attemptNumber: number,
     alreadyCorrect: CorrectAnswers,
     yearDifference: number | undefined,
+    survivalHintsPlayed: number,
 ): number {
-    const multiplier = challengeType !== "daily" || attemptNumber === 1
-        ? 1
-        : attemptNumber === 2
-            ? 2 / 3
-            : 1 / 3;
+    const multiplier = challengeType === "random"
+        ? getSurvivalRoundMaxPoints(survivalHintsPlayed) / 2
+        : attemptNumber === 1
+            ? 1
+            : attemptNumber === 2
+                ? 2 / 3
+                : 1 / 3;
 
     let points = 0;
 
