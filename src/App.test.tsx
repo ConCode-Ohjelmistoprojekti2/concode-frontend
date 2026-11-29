@@ -1,7 +1,7 @@
 
 // @vitest-environment jsdom
 
-import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { useEffect, useState } from "react";
 import type { YouTubeEvent } from "react-youtube";
 import "@testing-library/jest-dom/vitest";
@@ -46,6 +46,7 @@ describe("Survival playback", () => {
         const { container } = render(<App />);
         fireEvent.click(screen.getByRole("button", { name: "Survival Mode" }));
         const video = await screen.findByTestId("youtube-player");
+        await waitFor(() => expect(player.setVolume).toHaveBeenCalledWith(100));
         const mask = container.querySelector(".video-title-mask");
         vi.useFakeTimers();
 
