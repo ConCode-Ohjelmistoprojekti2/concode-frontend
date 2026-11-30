@@ -9,7 +9,7 @@ filters.
 
 ## Links
 
-- [Frontend application](https://concode-frontend.onrender.com)
+- [Frontend application](https://play-songster.onrender.com)
 - [Backend API](https://concode-backend-git-con-code.2.rahtiapp.fi)
 - [Swagger / OpenAPI documentation](https://concode-backend-git-con-code.2.rahtiapp.fi/swagger-ui/index.html)
 - [Project backlog](https://github.com/orgs/ConCode-Ohjelmistoprojekti2/projects/1)
@@ -24,7 +24,7 @@ site on Render.
 
 ## Run locally
 
-Prerequisites: Node.js 20.19+ or 22.12+ and npm. Create `.env` from `.env.example`; set the
+Prerequisites: Node.js 24 and npm. Create `.env` from `.env.example`; set the
 backend URL and, for sign-in, your Supabase project URL and publishable key.
 
 ```bash
