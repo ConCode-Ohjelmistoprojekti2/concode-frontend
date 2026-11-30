@@ -11,7 +11,7 @@ jobs:
       - name: Set up Node
         uses: actions/setup-node@v4
         with:
-          node-version: 20
+          node-version: 24
       - name: Install dependencies
         # npm ci is almost the same command as npm install (https://docs.npmjs.com/cli/v8/commands/npm-ci)
         run: npm ci

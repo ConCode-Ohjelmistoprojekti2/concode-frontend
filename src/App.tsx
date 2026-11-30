@@ -1,22 +1,28 @@
-import { useCallback, useEffect, useRef, useState } from "react";
-import YouTube, { type YouTubeEvent, type YouTubePlayer } from "react-youtube";
+import type { ChallengeType, GuessResult, CorrectAnswers, SurvivalFilters, SurvivalRound } from "./gameTypes";
+import { MainMenu } from "./MainMenu";
+import { ResultScreen } from "./ResultScreen";
+import { GuessForm } from "./GuessForm";
+import { useEffect, useRef, useState } from "react";
+import { type YouTubeEvent, type YouTubePlayer } from "react-youtube";
+import { GameStats } from "./GameStats";
+import { VideoPlayer } from "./VideoPlayer";
 import type { Session } from "@supabase/supabase-js";
 import "./App.css";
 import confettiGif from "./assets/confetti.gif";
 import skullGif from "./assets/skull.gif";
-import heartGif from "./assets/heart.gif";
 import { supabase, supabaseIsConfigured } from "./supabase";
 import {
   calculatePoints,
   DAILY_MAX_ATTEMPTS,
-  getNextSurvivalLives,
+  getNextSurvivalHealth,
+  getSurvivalRoundMaxPoints,
   hasAttemptsRemaining,
   hasSurvivalGameEnded,
   SURVIVAL_MAX_LIVES,
   getYearPoints
 } from "./gameLogic";
 
-type ChallengeType = "random" | "daily";
+
 type AuthMode = "login" | "signup" | "forgot-password" | "reset-password";
 
 type LeaderboardScore = {
@@ -28,26 +34,12 @@ type ChallengeResponse = {
   youtubeVideoId: string;
 };
 
-type GuessResult = {
-  correctArtist: boolean;
-  correctTitle: boolean;
-  correctYear: boolean;
-  correctGenre: boolean;
-  answer: {
-    artist: string;
-    title: string;
-    year: number | string;
-    genre: string;
-  };
-};
+const HINT_DURATION_MS = 9000;
+const SURVIVAL_REPLAY_ROWS = [0, 1, 2, 3, 4, 5];
 
-type CorrectAnswers = {
-  correctArtist: boolean;
-  correctTitle: boolean;
-  correctYear: boolean;
-  correctGenre: boolean;
-  yearPointsAwarded: boolean
-};
+
+
+
 
 function isStringArray(value: unknown): value is string[] {
   return Array.isArray(value) && value.every((item) => typeof item === "string");
@@ -55,16 +47,26 @@ function isStringArray(value: unknown): value is string[] {
 
 function App() {
   const playerRef = useRef<YouTubePlayer | null>(null);
-  const videoIdRef = useRef("");
+  const gameplayRequest = useRef<AbortController | null>(null);
+  const survivalHintTimers = useRef(new Set<number>());
+  const playSurvivalResult = useRef(false);
 
   const [videoId, setVideoId] = useState("");
+  const [volume, setVolume] = useState(100);
   const [showVideo, setShowVideo] = useState(false);
   const [isClipPlaying, setIsClipPlaying] = useState(false);
+  const [hideNextVideo, setHideNextVideo] = useState(false);
   const [hasPlayedClip, setHasPlayedClip] = useState(false);
+  const [survivalHintsPlayed, setSurvivalHintsPlayed] = useState(0);
+  const [hintRemainingMs, setHintRemainingMs] = useState(HINT_DURATION_MS);
 
   const [round, setRound] = useState(1);
   const [score, setScore] = useState(0);
-  const [survivalLives, setSurvivalLives] = useState(SURVIVAL_MAX_LIVES);
+  const [survivalHealth, setSurvivalHealth] = useState({ lives: SURVIVAL_MAX_LIVES, heartProgress: 0 });
+  const [survivalFilters, setSurvivalFilters] = useState<SurvivalFilters>({});
+  const [survivalRounds, setSurvivalRounds] = useState<SurvivalRound[]>([]);
+  const [isLoadingChallenge, setIsLoadingChallenge] = useState(false);
+  const [challengeMessage, setChallengeMessage] = useState("");
   const [challengeType, setChallengeType] = useState<ChallengeType>("random");
   const [gameStarted, setGameStarted] = useState(false);
   const [showLeaderboard, setShowLeaderboard] = useState(false);
@@ -126,26 +128,25 @@ function App() {
 
   const onReady = (event: YouTubeEvent) => {
     playerRef.current = event.target;
+    event.target.setVolume(volume);
+    if (playSurvivalResult.current) event.target.playVideo();
   };
 
-  const loadChallenge = useCallback(async (type: ChallengeType) => {
-    let data;
+  const showHintTimer = gameStarted && challengeType === "random" && isClipPlaying && !hasGuessed;
+  const survivalReplayRow = Math.min(5, Math.max(0, survivalHintsPlayed - 1));
 
-    do {
-      const response = await fetch(
-        `${import.meta.env.VITE_BACKEND_URL}/api/challenges/${type}`,
-      );
+  useEffect(() => {
+    if (!showHintTimer) return;
 
-      if (!response.ok) {
-        console.error("Guess failed", response.status, await response.text());
-        return;
-      }
+    const hintEndsAt = Date.now() + HINT_DURATION_MS;
+    const timer = window.setInterval(() => {
+      setHintRemainingMs(Math.max(0, hintEndsAt - Date.now()));
+    }, 100);
+    return () => window.clearInterval(timer);
+  }, [showHintTimer, survivalHintsPlayed]);
 
-      data = (await response.json()) as ChallengeResponse;
-    } while (type === "random" && data.youtubeVideoId === videoIdRef.current);
-
+  const applyChallenge = (type: ChallengeType, data: ChallengeResponse) => {
     setChallengeType(type);
-    videoIdRef.current = data.youtubeVideoId;
     setVideoId(data.youtubeVideoId);
     setCorrectAnswers({
       correctArtist: false,
@@ -160,23 +161,62 @@ function App() {
     setGenreGuess("");
     setHasGuessed(false);
     setUsedAttempts(0);
+    setSurvivalHintsPlayed(0);
     setGuessResult(null);
     setShowVideo(false);
     setIsClipPlaying(false);
-  }, []);
+  };
 
-  const startGame = async (type: ChallengeType) => {
+  const loadChallenge = async (type: ChallengeType, filters: SurvivalFilters, rounds: SurvivalRound[]) => {
+    const controller = new AbortController();
+    gameplayRequest.current = controller;
+    setIsLoadingChallenge(true);
+    setChallengeMessage("");
+
+    try {
+      const response = await fetch(`${import.meta.env.VITE_BACKEND_URL}/api/challenges/${type}`, {
+        signal: controller.signal,
+        ...(type === "random" && {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ ...filters, playedVideoIds: rounds.map((entry) => entry.videoId) }),
+        }),
+      });
+      if (controller.signal.aborted) return undefined;
+      if (response.status === 204) return null;
+      if (!response.ok) throw new Error(`Could not load song (${response.status})`);
+      const data = await response.json() as ChallengeResponse;
+      return controller.signal.aborted ? undefined : data;
+    } catch {
+      if (!controller.signal.aborted) setChallengeMessage("Could not load a song. Please try again.");
+      return undefined;
+    } finally {
+      if (gameplayRequest.current === controller) {
+        gameplayRequest.current = null;
+        setIsLoadingChallenge(false);
+      }
+    }
+  };
+
+  const startGame = async (type: ChallengeType, filters: SurvivalFilters = {}) => {
+    if (gameplayRequest.current) return;
+    const data = await loadChallenge(type, filters, []);
+    if (data === null) setChallengeMessage("No songs match your selection.");
+    if (!data) return;
+
+    setSurvivalFilters(filters);
+    setSurvivalRounds([]);
+    setHideNextVideo(false);
     setRound(1);
     setScore(0);
-    setSurvivalLives(SURVIVAL_MAX_LIVES);
+    setSurvivalHealth({ lives: SURVIVAL_MAX_LIVES, heartProgress: 0 });
     setHasPlayedClip(false);
     setGameCompleted(false);
     setFinalScore(0);
     setScoreMessage("");
+    applyChallenge(type, data);
     setGameStarted(true);
-
     if (type === "daily") void loadGenres();
-    await loadChallenge(type);
   };
 
   async function loadGenres() {
@@ -203,29 +243,54 @@ function App() {
   }
 
   const playClip = () => {
+    if (challengeType === "random") {
+      if (!playerRef.current) return;
+      clearSurvivalHintTimers();
+      setSurvivalHintsPlayed((count) => count + 1);
+      setHintRemainingMs(HINT_DURATION_MS);
+    }
+
+    setHideNextVideo(false);
     setHasPlayedClip(true);
     setShowVideo(false);
     setIsClipPlaying(true);
     playerRef.current?.playVideo();
 
-    setTimeout(() => {
+    const revealTimer = window.setTimeout(() => {
+      survivalHintTimers.current.delete(revealTimer);
       setShowVideo(true);
     }, 4850);
 
-    setTimeout(() => {
+    const pauseTimer = window.setTimeout(() => {
+      survivalHintTimers.current.delete(pauseTimer);
       setShowVideo(false);
       setIsClipPlaying(false);
       playerRef.current?.pauseVideo();
-    }, 9000);
+    }, HINT_DURATION_MS);
+
+    if (challengeType === "random") {
+      survivalHintTimers.current.add(revealTimer);
+      survivalHintTimers.current.add(pauseTimer);
+    }
+  };
+
+  const clearSurvivalHintTimers = () => {
+    survivalHintTimers.current.forEach((timer) => window.clearTimeout(timer));
+    survivalHintTimers.current.clear();
   };
 
   const submitGuess = async () => {
-    if (!artistGuess || !titleGuess) return;
+    if (!artistGuess || !titleGuess || gameplayRequest.current) return;
+    const controller = new AbortController();
+    gameplayRequest.current = controller;
+    setChallengeMessage("");
 
     try {
+      const guessPath = challengeType === "random" ? "random/guess" : "guess";
       const response = await fetch(
-        `${import.meta.env.VITE_BACKEND_URL}/api/challenges/guess`,
+        `${import.meta.env.VITE_BACKEND_URL}/api/challenges/${guessPath}`,
         {
+          signal: controller.signal,
           method: "POST",
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify({
@@ -240,31 +305,31 @@ function App() {
         },
       );
 
+      if (!response.ok) throw new Error(`Could not submit answer (${response.status})`);
       const result = (await response.json()) as GuessResult;
+      if (controller.signal.aborted) return;
       const guessedYear = Number(yearGuess);
       const answerYear = Number(result.answer.year);
       const yearDifference =
         yearGuess !== "" && Number.isInteger(guessedYear) && Number.isFinite(answerYear)
           ? Math.abs(guessedYear - answerYear)
           : undefined;
-      const nextLives = challengeType === "random"
-        ? getNextSurvivalLives(
-          survivalLives,
-          result.correctArtist,
-          result.correctTitle,
-        )
-        : survivalLives;
+      const nextHealth = challengeType === "random"
+        ? getNextSurvivalHealth(survivalHealth, result.correctArtist, result.correctTitle)
+        : survivalHealth;
+      const nextLives = nextHealth.lives;
 
-      if (challengeType === "random") setSurvivalLives(nextLives);
+      if (challengeType === "random") setSurvivalHealth(nextHealth);
       setGuessResult(result);
-      const nextScore = score + calculatePoints(
+      const roundPoints = calculatePoints(
         result,
         challengeType,
         usedAttempts + 1,
         correctAnswers,
         yearDifference,
-
+        survivalHintsPlayed,
       );
+      const nextScore = score + roundPoints;
       setScore(nextScore);
       setCorrectAnswers((previous) => ({
         correctArtist: previous.correctArtist || result.correctArtist,
@@ -295,6 +360,17 @@ function App() {
         !hasAttemptsRemaining(nextAttempts)
       ) {
         setHasGuessed(true);
+        if (challengeType === "random") {
+          setSurvivalRounds((entries) => [...entries, {
+            videoId, result, replays: Math.max(0, survivalHintsPlayed - 1), points: roundPoints, lives: nextLives,
+          }]);
+          clearSurvivalHintTimers();
+          playSurvivalResult.current = true;
+          setHideNextVideo(false);
+          setIsClipPlaying(true);
+          setShowVideo(true);
+          playerRef.current?.playVideo();
+        }
       }
 
       if (gameHasEnded) {
@@ -304,21 +380,40 @@ function App() {
         );
         setGameCompleted(true);
       }
-    } catch (error) {
-      console.error(error);
+    } catch {
+      if (!controller.signal.aborted) setChallengeMessage("Could not check your answer. Please try again.");
+    } finally {
+      if (gameplayRequest.current === controller) gameplayRequest.current = null;
     }
   };
 
-  const handleNextRound = () => {
-    if (challengeType === "random" && hasSurvivalGameEnded(survivalLives)) {
-      return;
-    }
+  const handleNextRound = async () => {
+    if (gameplayRequest.current || challengeType !== "random" || gameCompleted) return;
 
-    setRound((prevRound) => prevRound + 1);
-    loadChallenge(challengeType);
+    playSurvivalResult.current = false;
+    setHideNextVideo(true);
+    setShowVideo(false);
+    setIsClipPlaying(false);
+    playerRef.current?.pauseVideo();
+    playerRef.current = null;
+
+    const data = await loadChallenge("random", survivalFilters, survivalRounds);
+    if (data === null) {
+      setFinalScore(score);
+      setGameCompleted(true);
+    } else if (data) {
+      setRound((prevRound) => prevRound + 1);
+      applyChallenge("random", data);
+    }
   };
 
   const returnToGameModes = () => {
+    gameplayRequest.current?.abort();
+    gameplayRequest.current = null;
+    setIsLoadingChallenge(false);
+    setChallengeMessage("");
+    clearSurvivalHintTimers();
+    playSurvivalResult.current = false;
     playerRef.current = null;
     setGameStarted(false);
     setShowLeaderboard(false);
@@ -354,6 +449,7 @@ function App() {
   };
 
   const saveScore = async () => {
+    if (challengeType === "random" && (survivalFilters.decade !== undefined || survivalFilters.genre)) return;
     if (!session || !supabase) {
       setAuthMode("login");
       return;
@@ -383,8 +479,9 @@ function App() {
           Authorization: `Bearer ${session.access_token}`,
         },
         body: JSON.stringify({
-          score: Math.round(finalScore),
+          score: Number(finalScore.toFixed(2)),
           mode: challengeType.toUpperCase(),
+          ...(challengeType === "random" && { scoringVersion: 2 }),
         }),
       });
       if (!response.ok) throw new Error(await response.text());
@@ -483,13 +580,9 @@ function App() {
     </div>
   );
   const lives = challengeType === "random"
-    ? survivalLives
+    ? survivalHealth.lives
     : DAILY_MAX_ATTEMPTS - usedAttempts;
 
-  const heartStates = [0, 1, 2].map((index) => {
-    const remaining = lives - index;
-    return remaining >= 1 ? "full" : remaining >= 0.5 ? "half" : "empty";
-  });
   if (!gameStarted) {
     if (showLeaderboard) {
       return (
@@ -508,7 +601,7 @@ function App() {
               <section className="leaderboard-list" aria-live="polite">
                 {leaderboard.map((entry, index) => (
                   <div className="leaderboard-row" key={`${entry.playerName}-${index}`}>
-                    <span>#{index + 1}</span><strong>{entry.playerName}</strong><span>{entry.score} pts</span>
+                    <span>#{index + 1}</span><strong>{entry.playerName}</strong><span>{leaderboardMode === "daily" ? entry.score.toFixed(2) : entry.score} pts</span>
                   </div>
                 ))}
                 {leaderboardMessage && <p className="form-help">{leaderboardMessage}</p>}
@@ -522,52 +615,7 @@ function App() {
 
     return (
       <>
-        <main className="main-menu">
-          <div className="menu-content">
-            <div className="account-actions">
-              {session ? <><span>Signed in as <strong>{typeof session.user.user_metadata.username === "string" ? session.user.user_metadata.username : session.user.email}</strong></span><button className="secondary-button" onClick={() => void signOut()}>Log out</button></> : <button className="secondary-button" onClick={() => openAuth("login")}>Log in</button>}
-            </div>
-            <p className="eyebrow">MUSIC GUESSING GAME</p>
-            <h1>Name The Video</h1>
-            <p className="menu-intro">
-              Guess the artist and song title from a short music video clip.
-            </p>
-            <div className="mode-grid">
-              <section className="mode-card">
-                <span className="mode-number">01 / ENDLESS</span>
-                <h2>Survival Mode</h2>
-                <p>Keep guessing songs, earn points and protect your lives.</p>
-                <button
-                  aria-label="Survival Mode"
-                  onClick={() => startGame("random")}
-                >
-                  Play Survival Mode
-                </button>
-              </section>
-              <section className="mode-card">
-                <span className="mode-number">02 / DAILY</span>
-                <h2>Daily Song</h2>
-                <p>One song each day. Guess the artist, title, year and genre.</p>
-                <button
-                  aria-label="Daily Song"
-                  onClick={() => startGame("daily")}
-                >
-                  Play Daily Song
-                </button>
-              </section>
-            </div>
-            <section className="leaderboard-card">
-              <div>
-                <span className="mode-number">03 / SCORES</span>
-                <h2>Leaderboards</h2>
-                <p>See how your score compares with other players.</p>
-              </div>
-              <button className="leaderboard-link" onClick={openLeaderboard}>
-                View leaderboards
-              </button>
-            </section>
-          </div>
-        </main>
+        <MainMenu session={session} signOut={signOut} openAuth={openAuth} startGame={startGame} openLeaderboard={openLeaderboard} isStarting={isLoadingChallenge} startMessage={challengeMessage} />
         {authDialog}
       </>
     );
@@ -584,249 +632,76 @@ function App() {
             <p className="eyebrow">
               {challengeType === "random" ? "SURVIVAL MODE" : "DAILY SONG"}
             </p>
-            <h1 aria-label="Con Code">Name The Video</h1>
+            <h1>Songster</h1>
+            <p className="game-subtitle">Guess the Music Video</p>
           </div>
         </header>
-        <section className="game-stats" aria-label="Game stats">
-          <div className="stat-card">
-            <span>Round</span>
-            <h2 aria-label={`Round: ${round}`}>{round}</h2>
-          </div>
-          <div className="stat-card">
-            <span>Score</span>
-            <h2 aria-label={`Score: ${Number(score.toFixed(2))}`}>
-              {Number(score.toFixed(2))}
-            </h2>
-          </div>
-          <div className="stat-card">
-            <span>Lives</span>
-            <div className="lives-hearts" role="img" aria-label={`${lives} lives left`}>
-              {heartStates.map((heartState, index) => (
-                <span className={`heart ${heartState}`} key={index}>
-                  <img src={heartGif} alt="" />
-                  {heartState === "half" && (
-                    <img className="heart-fill-half" src={heartGif} alt="" />
-                  )}
-                </span>
-              ))}
-            </div>
-          </div>
-        </section>
-        <section className={`play-panel ${gameCompleted ? "play-panel-completed" : ""}`}>
+        <GameStats score={score} lives={lives} heartProgress={challengeType === "random" ? survivalHealth.heartProgress : undefined}
+          lifeChange={challengeType === "random" && hasGuessed
+            ? lives - (survivalRounds.at(-2)?.lives ?? SURVIVAL_MAX_LIVES) : 0} />
+        <section className={`play-panel ${challengeType === "random" ? "survival-play-panel" : ""} ${gameCompleted ? "play-panel-completed" : ""} ${hideNextVideo ? "hide-next-video" : ""}`}>
           <div className="panel-heading">
             <div>
               <p className="eyebrow">LISTEN AND GUESS</p>
               <h2>Recognize this song?</h2>
             </div>
-            <span className="round-tag">Round {round}</span>
-          </div>
-          {!gameCompleted && (
-            <div className="video-stage">
-              <div
-                className={`video-container ${isClipPlaying ? "visible" : "hidden"}`}
-              >
-                {videoId && (
-                  <YouTube
-                    key={videoId}
-                    videoId={videoId}
-                    onReady={onReady}
-                    opts={{
-                      width: "640",
-                      height: "360",
-                      playerVars: {
-                        controls: 0,
-                        disablekb: 1,
-                        cc_load_policy: 0,
-                      },
-                    }}
-                  />
-                )}
-                <div
-                  aria-hidden="true"
-                  className={`video-title-mask ${showVideo ? "hidden" : "visible"}`}
-                />
-              </div>
+            <div className="panel-tools">
+              {(!gameCompleted || challengeType === "random") && (
+                <label className="video-volume">
+                  <span>Volume</span>
+                  <input type="range" min={0} max={100} value={volume} aria-valuetext={`${volume}%`}
+                    onChange={(event) => {
+                      const nextVolume = event.currentTarget.valueAsNumber;
+                      setVolume(nextVolume);
+                      playerRef.current?.setVolume(nextVolume);
+                    }} />
+                  <span aria-hidden="true">{volume}%</span>
+                </label>
+              )}
+              <span className="round-tag">Round {round}</span>
             </div>
+          </div>
+          {(!gameCompleted || challengeType === "random") && (
+            <VideoPlayer videoId={videoId} isClipPlaying={isClipPlaying} showVideo={showVideo} onReady={onReady} />
           )}
           {!hasGuessed && (
             <div className="play-controls">
               <button className="play-button" onClick={playClip}>
                 {hasPlayedClip ? "Play hint" : "Start game"}
               </button>
+              {showHintTimer && (
+                <div className="hint-timer">
+                  <progress aria-label="Hint time remaining" max={HINT_DURATION_MS} value={hintRemainingMs} />
+                  <span>{Math.ceil(hintRemainingMs / 1000)} s</span>
+                </div>
+              )}
+            </div>
+          )}
+          {challengeType === "random" && !hasGuessed && (
+            <div className="round-points">
+              <table>
+                <caption>Round points</caption>
+                <thead>
+                  <tr><th scope="col">Replays</th><th scope="col">Max pts</th></tr>
+                </thead>
+                <tbody>
+                  {SURVIVAL_REPLAY_ROWS.map((replays) => (
+                    <tr key={replays} aria-current={replays === survivalReplayRow ? "true" : undefined}>
+                      <th scope="row">{replays === 5 ? "5+" : replays}</th>
+                      <td>{getSurvivalRoundMaxPoints(replays + 1)}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+              <p>One correct answer earns half.</p>
             </div>
           )}
           {!hasGuessed ? (
-            <div className="guess-card">
-              <h3>Your answer</h3>
-              <p className="form-help">Enter the artist and song title below.</p>
-              <div className="guess-grid">
-                <label className="guess-field">
-                  <span>Artist</span>
-                  <span className="input-holder">
-                    <input
-                      type="text"
-                      value={artistGuess}
-                      onChange={(e) => setArtistGuess(e.target.value)}
-                      placeholder="Artist"
-                    />
-                    {challengeType === "daily" && guessResult && (
-                      <span
-                        className="answer-mark"
-                        role="img"
-                        aria-label={
-                          correctAnswers.correctArtist ? "Correct" : "Incorrect"
-                        }
-                      >
-                        {correctAnswers.correctArtist ? "✅" : "❌"}
-                      </span>
-                    )}
-                  </span>
-                </label>
-                <label className="guess-field">
-                  <span>Song title</span>
-                  <span className="input-holder">
-                    <input
-                      type="text"
-                      value={titleGuess}
-                      onChange={(e) => setTitleGuess(e.target.value)}
-                      placeholder="Song Title"
-                    />
-                    {challengeType === "daily" && guessResult && (
-                      <span
-                        className="answer-mark"
-                        role="img"
-                        aria-label={
-                          correctAnswers.correctTitle ? "Correct" : "Incorrect"
-                        }
-                      >
-                        {correctAnswers.correctTitle ? "✅" : "❌"}
-                      </span>
-                    )}
-                  </span>
-                </label>
-                {challengeType === "daily" && (
-                  <>
-                    <label className="guess-field">
-                      <span>Release year</span>
-                      <span className="input-holder">
-                        <input
-                          type="text"
-                          value={yearGuess}
-                          onChange={(e) => setYearGuess(e.target.value)}
-                          placeholder="Release Year"
-                          inputMode="numeric"
-                          pattern="[0-9]*"
-                          maxLength={4}
-                          disabled={correctAnswers.correctYear}
-                        />
-                        {guessResult && (
-                          <span
-                            className="answer-mark"
-                            role="img"
-                            aria-label={
-                              correctAnswers.correctYear ? "Correct" : "Incorrect"
-                            }
-                          >
-                            {correctAnswers.correctYear ? "✅" : "❌"}
-                          </span>
-                        )}
-                      </span>
-                    </label>
-                    <label className="guess-field">
-                      <span>Genre</span>
-                      <span className="input-holder genre-holder">
-                        <select
-                          className={genreGuess ? "" : "genre-placeholder"}
-                          value={genreGuess}
-                          onChange={(e) => setGenreGuess(e.target.value)}
-                          disabled={isLoadingGenres || genres.length === 0}
-                        >
-                          <option value="">Genre</option>
-                          {genres.map((genre) => (
-                            <option key={genre} value={genre}>
-                              {genre}
-                            </option>
-                          ))}
-                        </select>
-                        {guessResult && (
-                          <span
-                            className="answer-mark"
-                            role="img"
-                            aria-label={
-                              correctAnswers.correctGenre
-                                ? "Correct"
-                                : "Incorrect"
-                            }
-                          >
-                            {correctAnswers.correctGenre ? "✅" : "❌"}
-                          </span>
-                        )}
-                      </span>
-                      {genreLoadMessage && (
-                        <span className="genre-error" role="alert">
-                          {genreLoadMessage}
-                        </span>
-                      )}
-                    </label>
-                  </>
-                )}
-              </div>
-              <div className="form-actions">
-                <button className="submit-button" onClick={submitGuess}>
-                  Submit
-                </button>
-                <button className="secondary-button" onClick={returnToGameModes}>
-                  Back
-                </button>
-              </div>
-            </div>
+            <GuessForm challengeType={challengeType} guessResult={guessResult} correctAnswers={correctAnswers} artistGuess={artistGuess} setArtistGuess={setArtistGuess} titleGuess={titleGuess} setTitleGuess={setTitleGuess} yearGuess={yearGuess} setYearGuess={setYearGuess} genreGuess={genreGuess} setGenreGuess={setGenreGuess} isLoadingGenres={isLoadingGenres} genres={genres} genreLoadMessage={genreLoadMessage} submitGuess={submitGuess} returnToGameModes={returnToGameModes} />
           ) : (
-            <div className="result-card">
-              <p className="eyebrow">ROUND SUMMARY</p>
-              <h3>Results</h3>
-              <div className="result-line">
-                <span>Artist</span>
-                <strong>{guessResult?.answer?.artist}</strong>
-                <span>{correctAnswers.correctArtist ? "✅" : "❌"}</span>
-              </div>
-              <div className="result-line">
-                <span>Song</span>
-                <strong>{guessResult?.answer?.title}</strong>
-                <span>{correctAnswers.correctTitle ? "✅" : "❌"}</span>
-              </div>
-              {challengeType === "daily" && (
-                <>
-                  <div className="result-line">
-                    <span>Release year</span>
-                    <strong>{guessResult?.answer?.year}</strong>
-                    <span>{correctAnswers.correctYear ? "✅" : "❌"}</span>
-                  </div>
-                  <div className="result-line">
-                    <span>Genre</span>
-                    <strong>{guessResult?.answer?.genre}</strong>
-                    <span>{correctAnswers.correctGenre ? "✅" : "❌"}</span>
-                  </div>
-                </>
-              )}
-              {gameCompleted ? (
-                <div className="score-entry">
-                  <p>Your final score: <strong>{Number(finalScore.toFixed(2))}</strong></p>
-                  <div className="form-actions">
-                    {session ? <button onClick={() => void saveScore()} disabled={isSavingScore || scoreMessage === "Score saved to the leaderboard."}>
-                      {isSavingScore ? "Saving..." : "Save score"}
-                    </button> : <button onClick={() => openAuth("login")}>Log in or create account</button>}
-                    <button className="secondary-button" onClick={returnToGameModes}>Back to start screen</button>
-                  </div>
-                  {session && <p className="form-help">Saving as <strong>{typeof session.user.user_metadata.username === "string" ? session.user.user_metadata.username : "your account"}</strong>.</p>}
-                  {scoreMessage && <p className="form-help" role="status">{scoreMessage}</p>}
-                </div>
-              ) : (
-                <button className="result-button" onClick={challengeType === "daily" || hasSurvivalGameEnded(survivalLives) ? returnToGameModes : handleNextRound}>
-                  {challengeType === "daily" || hasSurvivalGameEnded(survivalLives) ? "Back to start screen" : "Next Round"}
-                </button>
-              )}
-            </div>
+            <ResultScreen guessResult={guessResult} correctAnswers={correctAnswers} challengeType={challengeType} gameCompleted={gameCompleted} finalScore={finalScore} session={session} saveScore={saveScore} isSavingScore={isSavingScore} scoreMessage={scoreMessage} openAuth={openAuth} returnToGameModes={returnToGameModes} handleNextRound={handleNextRound} isLoadingChallenge={isLoadingChallenge} survivalRounds={survivalRounds} canSaveScore={survivalFilters.decade === undefined && !survivalFilters.genre} />
           )}
+          {challengeMessage && <p className="form-help" role="status">{challengeMessage}</p>}
         </section>
       </main>
       {endAnimation && (

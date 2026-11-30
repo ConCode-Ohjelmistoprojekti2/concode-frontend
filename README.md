@@ -1,181 +1,91 @@
-
-# Con Code – Music Video Guessing Game
-
 [![CI](https://github.com/ConCode-Ohjelmistoprojekti2/concode-frontend/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/ConCode-Ohjelmistoprojekti2/concode-frontend/actions/workflows/ci.yml)
 
-Con Code is a music video guessing game where players try to identify songs and artists from short YouTube music video clips.
+# Songster — Music Video Guessing Game (frontend)
 
-Unlike traditional music guessing games, Con Code uses both audio and visual clues to make the gameplay more interactive.
+Songster is a music-video guessing game. Players watch a YouTube music-video
+clip, guess the artist and song, collect points, and can save their result to a
+leaderboard. The app includes a daily challenge and a survival mode with genre
+filters.
 
-## Play the Game
+## Links
 
-**[Play The Game Online](https://concode-frontend.onrender.com)**
-
-The game is deployed on Render and can be played directly in your browser. No installation is required.
-
-## Game Modes
-
-### Survival Mode
-
-In Survival Mode, players try to recognize as many songs as possible.
-
-- Guess the song title and artist.
-- Start with three lives.
-- Earn points for correct guesses.
-- Gain lives for fully or partially correct answers.
-- Lose a life when both answers are incorrect.
-- Continue playing until all lives are lost.
-
-### Daily Song
-
-Daily Song offers a challenge based on the song of the day.
-
-- Guess the artist and song title.
-- Guess the release year and genre.
-- Players have three attempts to complete the challenge.
-- Earn points based on correct guesses and the number of attempts.
+- [Frontend application](https://concode-frontend.onrender.com)
+- [Backend API](https://concode-backend-git-con-code.2.rahtiapp.fi)
+- [Swagger / OpenAPI documentation](https://concode-backend-git-con-code.2.rahtiapp.fi/swagger-ui/index.html)
+- [Backend GitHub Issues](https://github.com/ConCode-Ohjelmistoprojekti2/concode-backend/issues)
+- [Backend repository](https://github.com/ConCode-Ohjelmistoprojekti2/concode-backend)
 
 ## Technologies
 
-The frontend is built using:
+TypeScript, React 19, Vite, React YouTube, Supabase Authentication, and CSS.
+The application consumes the Spring Boot REST API and is deployed as a static
+site on Render.
 
-- React
-- TypeScript
-- Vite
-- CSS
-- react-youtube
-- Vitest
-- React Testing Library
-- GitHub Actions
+## Run locally
 
-The frontend communicates with a Java Spring Boot REST API.
-
-## Running the Application Locally
-
-### Requirements
-
-- Node.js and npm
-- Access to a running Con Code backend
-
-### Installation
-
-Clone the repository:
+Prerequisites: Node.js 20.19+ or 22.12+ and npm. Create `.env` from `.env.example`; set the
+backend URL and, for sign-in, your Supabase project URL and publishable key.
 
 ```bash
-git clone https://github.com/ConCode-Ohjelmistoprojekti2/concode-frontend.git
-```
-
-Navigate to the project folder:
-
-```bash
-cd concode-frontend
-```
-
-Install dependencies:
-
-```bash
-npm ci
-```
-
-### Environment Configuration
-
-Create a `.env` file in the project root.
-
-If your backend is running locally, add:
-
-```env
-VITE_BACKEND_URL=http://localhost:8080
-```
-
-The backend must be running and accessible for the application to load challenges and validate guesses.
-
-### Start the Application
-
-Run:
-
-```bash
+npm install
 npm run dev
 ```
 
-Open the frontend at:
+Open `http://localhost:5173`. Use `npm run build` for a production build and
+`npm run lint` to run ESLint.
 
-http://localhost:5173
+Players can play without an account. Signing in allows them to save scores to
+the leaderboards. For local sign-in, enable email authentication in Supabase
+and add `http://localhost:5173` to its allowed redirect URLs. See the backend
+README for database and authentication setup.
 
-## Testing
+## Deployment
 
-The frontend uses Vitest and React Testing Library for automated testing.
+Render runs `npm run build` and publishes the `dist` directory. Set
+`VITE_BACKEND_URL`, `VITE_SUPABASE_URL`, and `VITE_SUPABASE_PUBLISHABLE_KEY`
+for the deployment. Only public values belong in Vite environment variables.
 
-The tests verify that:
+## Development notes
 
-- Both game modes are displayed on the main menu.
-- Survival Mode starts and loads a random song.
-- Daily Song starts and loads the daily challenge.
-- Empty guesses are not submitted.
-- Two points are awarded when both artist and song title are correct.
-- One point is awarded when only the song title is correct.
-- One point is awarded when only the artist is correct.
+The React Compiler is not enabled. ESLint is configured in `eslint.config.js`;
+type-aware rules and additional React lint plugins can be added if needed.
 
-Run the tests:
+## Tests
+
+Component and game-logic unit tests verify opening both game modes, challenge
+loading, guess validation, and scoring. They use Vitest, React Testing Library,
+and jsdom.
 
 ```bash
 npm test
 ```
 
-Automated CI checks are run using GitHub Actions.
+## Data model
 
-The current frontend test suite contains seven tests.
+The frontend does not store its own data. It uses Supabase Authentication and
+the backend's PostgreSQL database.
 
-## Production Build
-
-Create a production build using:
-
-```bash
-npm run build
+```mermaid
+erDiagram
+    AUTH_USER ||--o| PROFILE : has
+    AUTH_USER ||--o{ SCORE : saves
+    PROFILE {
+        UUID id PK
+        VARCHAR username UK
+    }
+    SCORE {
+        BIGINT id PK
+        UUID user_id FK
+        DECIMAL score
+        VARCHAR mode
+        DATE challenge_date
+    }
+    SONG {
+        BIGINT id PK
+        VARCHAR title
+        VARCHAR artist
+        VARCHAR youtube_video_id
+        INTEGER release_year
+        VARCHAR genre
+    }
 ```
-
-This runs TypeScript compilation and builds the frontend with Vite.
-
-The production files are generated in the `dist` directory.
-
-## Deployment
-
-The frontend is deployed on Render as a static web application.
-
-**Live website: [https://concode-frontend.onrender.com](https://concode-frontend.onrender.com)**
-
-Render builds the application using:
-
-```bash
-npm run build
-```
-
-The generated `dist` directory is published as the website.
-
-The `VITE_BACKEND_URL` environment variable must point to the deployed backend API so the application can load songs and submit guesses.
-
-## Backend
-
-The backend is built using Java 21 and Spring Boot.
-
-Song information is stored in a PostgreSQL database hosted on Supabase. The backend provides REST API endpoints for loading challenges and validating player guesses.
-
-**Backend repository:**
-
-https://github.com/ConCode-Ohjelmistoprojekti2/concode-backend
-
-## Future Development
-
-Possible future improvements include:
-
-- User registration and login
-- Personal game statistics
-- Global leaderboards
-- Customizable Survival Mode challenges
-- Improved loading and error handling
-- Additional gameplay features
-
-## Project Goal
-
-The goal of Con Code is to create an interactive and entertaining music guessing game where players identify songs using both audio and visual clues.
-
-The project is developed as part of a software development team project at Haaga-Helia University of Applied Sciences.
