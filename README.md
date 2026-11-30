@@ -12,6 +12,7 @@ filters.
 - [Frontend application](https://concode-frontend.onrender.com)
 - [Backend API](https://concode-backend-git-con-code.2.rahtiapp.fi)
 - [Swagger / OpenAPI documentation](https://concode-backend-git-con-code.2.rahtiapp.fi/swagger-ui/index.html)
+- [Project backlog](https://github.com/orgs/ConCode-Ohjelmistoprojekti2/projects/1)
 - [Backend GitHub Issues](https://github.com/ConCode-Ohjelmistoprojekti2/concode-backend/issues)
 - [Backend repository](https://github.com/ConCode-Ohjelmistoprojekti2/concode-backend)
 
@@ -67,25 +68,34 @@ the backend's PostgreSQL database.
 
 ```mermaid
 erDiagram
-    AUTH_USER ||--o| PROFILE : has
-    AUTH_USER ||--o{ SCORE : saves
-    PROFILE {
-        UUID id PK
-        VARCHAR username UK
+    auth_user["auth.users"] {
+        uuid id PK
     }
-    SCORE {
-        BIGINT id PK
-        UUID user_id FK
-        DECIMAL score
-        VARCHAR mode
-        DATE challenge_date
+    auth_user ||--o| profiles : has
+    auth_user |o..o{ scores : saves
+    profiles {
+        uuid id PK, FK
+        varchar username UK
+        timestamptz created_at
     }
-    SONG {
-        BIGINT id PK
-        VARCHAR title
-        VARCHAR artist
-        VARCHAR youtube_video_id
-        INTEGER release_year
-        VARCHAR genre
+    scores {
+        int8 id PK
+        varchar player_name
+        numeric score
+        varchar mode
+        date challenge_date "nullable"
+        timestamptz created_at
+        uuid user_id FK "nullable"
+        int4 scoring_version "nullable"
+    }
+    song {
+        int8 id PK
+        varchar artist
+        varchar title
+        varchar youtube_video_id
+        int4 release_year
+        varchar genre
+        text artist_aliases
+        text title_aliases
     }
 ```
